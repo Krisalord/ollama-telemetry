@@ -1,73 +1,65 @@
-import { Cpu, Zap, Database } from 'lucide-react';
-import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, Legend } from 'recharts';
+import { Activity, Database } from 'lucide-react';
+import { ResponsiveContainer, AreaChart, Area, ComposedChart, Line, XAxis, YAxis, Tooltip, Legend } from 'recharts';
 import type { TelemetryTick } from '../types';
 
 interface TelemetryChartsProps {
   history: TelemetryTick[];
+  latest?: TelemetryTick;
 }
 
-export function TelemetryCharts({ history }: TelemetryChartsProps) {
+export function TelemetryCharts({ history, latest }: TelemetryChartsProps) {
+  const chartData = history.map((tick) => ({
+    ...tick,
+    timeLabel: tick.timeLabel || new Date(tick.timestamp).toLocaleTimeString(),
+  }));
+
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: '16px' }}>
-      <div style={{ background: '#1e293b', padding: '16px', borderRadius: '12px', border: '1px solid #334155', minHeight: '260px', display: 'flex', flexDirection: 'column' }}>
-        <h3 style={{ margin: '0 0 12px', fontSize: '15px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Cpu size={16} color="#38bdf8" />
-          Real-Time CPU Load: Total PC vs. Ollama (%)
+    <div className="dashboard-charts">
+      <div className="dashboard-chart-card">
+        <h3 className="dashboard-chart-title">
+          <Database size={16} color="#a855f7" />
+          VRAM Headroom & Spill to RAM (MB)
         </h3>
-        <div style={{ flex: 1, minHeight: '200px' }}>
+        <div className="dashboard-chart-body">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={history}>
-              <XAxis dataKey="timeLabel" stroke="#64748b" fontSize={11} />
-              <YAxis domain={[0, 100]} stroke="#64748b" fontSize={11} />
-              <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} />
+            <AreaChart data={chartData}>
+              <defs>
+                <linearGradient id="vramFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#a855f7" stopOpacity={0.35} />
+                  <stop offset="95%" stopColor="#a855f7" stopOpacity={0.02} />
+                </linearGradient>
+                <linearGradient id="spillFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#f43f5e" stopOpacity={0.35} />
+                  <stop offset="95%" stopColor="#f43f5e" stopOpacity={0.02} />
+                </linearGradient>
+              </defs>
+              <XAxis dataKey="timeLabel" stroke="#64748b" fontSize={10} tickLine={false} />
+              <YAxis domain={[0, latest?.pc.gpuVramTotalMb || 'auto']} stroke="#64748b" fontSize={10} tickLine={false} />
+              <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155', borderRadius: '8px' }} />
               <Legend />
-              <Area type="monotone" dataKey="pc.cpuPct" name="Total PC CPU %" stroke="#38bdf8" fill="#38bdf830" isAnimationActive={false} />
-              <Area type="monotone" dataKey="ollama.cpuPct" name="Ollama LLM CPU %" stroke="#f43f5e" fill="#f43f5e60" isAnimationActive={false} />
+              <Area type="monotone" dataKey="ollama.vramUsedMb" name="Ollama VRAM (MB)" stroke="#a855f7" fill="url(#vramFill)" isAnimationActive={false} />
+              <Area type="monotone" dataKey="ollama.vramSpillMb" name="RAM Spill (MB)" stroke="#f43f5e" fill="url(#spillFill)" isAnimationActive={false} />
             </AreaChart>
           </ResponsiveContainer>
         </div>
       </div>
 
-      <div style={{ background: '#1e293b', padding: '16px', borderRadius: '12px', border: '1px solid #334155', minHeight: '260px', display: 'flex', flexDirection: 'column' }}>
-        <h3 style={{ margin: '0 0 12px', fontSize: '15px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Zap size={16} color="#a855f7" />
-          GPU Compute (%) & Ollama VRAM (MB)
+      <div className="dashboard-chart-card">
+        <h3 className="dashboard-chart-title">
+          <Activity size={16} color="#22c55e" />
+          GPU Compute (%) & Power (W)
         </h3>
-        <div style={{ flex: 1, minHeight: '200px' }}>
+        <div className="dashboard-chart-body">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={history}>
-              <XAxis dataKey="timeLabel" stroke="#64748b" fontSize={11} />
-              <YAxis yAxisId="left" domain={[0, 100]} stroke="#22c55e" fontSize={11} />
-              <YAxis yAxisId="right" orientation="right" stroke="#a855f7" fontSize={11} />
-              <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} />
+            <ComposedChart data={chartData}>
+              <XAxis dataKey="timeLabel" stroke="#64748b" fontSize={10} tickLine={false} />
+              <YAxis yAxisId="left" domain={[0, 100]} stroke="#22c55e" fontSize={10} tickLine={false} />
+              <YAxis yAxisId="right" orientation="right" domain={[0, 'auto']} stroke="#f59e0b" fontSize={10} tickLine={false} />
+              <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155', borderRadius: '8px' }} />
               <Legend />
-              <Area yAxisId="left" type="monotone" dataKey="pc.gpuUtilPct" name="GPU Core %" stroke="#22c55e" fill="#22c55e25" isAnimationActive={false} />
-              <Area yAxisId="right" type="monotone" dataKey="ollama.vramUsedMb" name="Ollama VRAM (MB)" stroke="#a855f7" fill="#a855f740" isAnimationActive={false} />
-            </AreaChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-
-      <div style={{ background: '#1e293b', padding: '16px', borderRadius: '12px', border: '1px solid #334155', minHeight: '260px', display: 'flex', flexDirection: 'column' }}>
-        <h3 style={{ margin: '0 0 12px', fontSize: '15px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Database size={16} color="#f97316" />
-          VRAM Headroom & Spill Detection (MB)
-        </h3>
-        <div style={{ flex: 1, minHeight: '200px' }}>
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={history.map((h) => ({
-              ...h,
-              vramFree: Math.max(0, h.pc.gpuVramTotalMb - h.pc.gpuVramUsedMb),
-              vramSpillMb: h.ollama.vramSpillMb,
-            }))}>
-              <XAxis dataKey="timeLabel" stroke="#64748b" fontSize={11} />
-              <YAxis stroke="#64748b" fontSize={11} />
-              <Tooltip contentStyle={{ background: '#0f172a', border: '1px solid #334155' }} />
-              <Legend />
-              <Area type="monotone" dataKey="vramFree" name="VRAM Free (MB)" stroke="#22c55e" fill="#22c55e25" isAnimationActive={false} />
-              <Area type="monotone" dataKey="vramSpillMb" name="VRAM Spill to RAM (MB)" stroke="#f97316" fill="#f9731640" isAnimationActive={false} />
-              <Area type="monotone" dataKey="ollama.ramUsedMb" name="Ollama System RAM (MB)" stroke="#eab308" fill="#eab30820" isAnimationActive={false} />
-            </AreaChart>
+              <Area yAxisId="left" type="monotone" dataKey="pc.gpuUtilPct" name="GPU Compute (%)" stroke="#22c55e" fill="#22c55e28" isAnimationActive={false} />
+              <Line yAxisId="right" type="monotone" dataKey="pc.gpuWatts" name="GPU Power (W)" stroke="#f59e0b" strokeWidth={2} dot={false} isAnimationActive={false} />
+            </ComposedChart>
           </ResponsiveContainer>
         </div>
       </div>

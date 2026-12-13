@@ -9,6 +9,10 @@ interface UsageLogTableProps {
   onClearLogs?: () => void;
 }
 
+function getLogSource(log: UsageLog): UsageLog['source'] {
+  return log.source ?? (log.triggerType === 'passive_spike' ? 'passive' : 'proxy');
+}
+
 export function UsageLogTable({ logs, systemTelemetry, onClearLogs }: UsageLogTableProps) {
   const [isClearing, setIsClearing] = useState(false);
 
@@ -41,11 +45,11 @@ export function UsageLogTable({ logs, systemTelemetry, onClearLogs }: UsageLogTa
   };
 
   return (
-    <div style={{ background: '#1e293b', padding: '16px', borderRadius: '12px', border: '1px solid #334155' }}>
+    <div style={{ background: '#0f172a', padding: '16px', borderRadius: '12px', border: '1px solid #1e293b' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <Clock size={18} color="#38bdf8" />
-          <h3 style={{ margin: 0, fontSize: '16px' }}>LLM Inference History Log</h3>
+          <h3 style={{ margin: 0, fontSize: '16px' }}>Inference History</h3>
           <span style={{ fontSize: '12px', color: '#94a3b8', background: '#334155', padding: '2px 8px', borderRadius: '999px' }}>
             {logs.length} {logs.length === 1 ? 'run' : 'runs'}
           </span>
@@ -97,80 +101,98 @@ export function UsageLogTable({ logs, systemTelemetry, onClearLogs }: UsageLogTa
             }}
           >
             <Download size={14} />
-            <span>Download All (.md)</span>
+            <span>Export All (.md)</span>
           </button>
         </div>
       </div>
       <div style={{ overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', textAlign: 'left' }}>
+        <table className="inference-history-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
           <thead>
             <tr style={{ borderBottom: '1px solid #334155', color: '#94a3b8' }}>
-              <th style={{ padding: '10px' }}>Timestamp</th>
-              <th style={{ padding: '10px' }}>Model</th>
-              <th style={{ padding: '10px' }}>Capture Mode</th>
-              <th style={{ padding: '10px' }}>Duration</th>
-              <th style={{ padding: '10px' }}>Avg / Peak LLM CPU</th>
-              <th style={{ padding: '10px' }}>Ollama VRAM</th>
-              <th style={{ padding: '10px' }}>Tokens In / Out</th>
-              <th style={{ padding: '10px' }}>Context Used</th>
-              <th style={{ padding: '10px' }}>Model Context</th>
-              <th style={{ padding: '10px' }}>VRAM Spill</th>
-              <th style={{ padding: '10px' }}>Avg GPU / Peak Watts</th>
-              <th style={{ padding: '10px' }}>Speed (TPS)</th>
-              <th style={{ padding: '10px', textAlign: 'right' }}>Action</th>
+              <th style={{ padding: '10px' }}>TIME</th>
+              <th style={{ padding: '10px' }}>MODEL</th>
+              <th style={{ padding: '10px' }}>SOURCE</th>
+              <th style={{ padding: '10px' }}>DURATION / LOAD</th>
+              <th style={{ padding: '10px' }}>OLLAMA VRAM</th>
+              <th style={{ padding: '10px' }}>VRAM SPILL</th>
+              <th style={{ padding: '10px' }}>TOKENS (IN / OUT)</th>
+              <th style={{ padding: '10px' }}>CONTEXT</th>
+              <th style={{ padding: '10px' }}>GPU (AVG / PEAK)</th>
+              <th style={{ padding: '10px' }}>SPEED (DECODE / TTFT)</th>
+              <th style={{ padding: '10px', textAlign: 'right' }}>REPORT</th>
             </tr>
           </thead>
           <tbody>
-            {logs.map((log) => (
-              <tr key={log.id} style={{ borderBottom: '1px solid #1e293b80' }}>
-                <td style={{ padding: '10px' }}>{new Date(log.startTime).toLocaleTimeString()}</td>
-                <td style={{ padding: '10px', fontWeight: 600, color: '#38bdf8' }}>{log.model}</td>
-                <td style={{ padding: '10px' }}>
-                  <span style={{
-                    padding: '2px 8px',
-                    borderRadius: '4px',
-                    fontSize: '11px',
-                    background: log.triggerType === 'proxy' ? '#38bdf820' : '#eab30820',
-                    color: log.triggerType === 'proxy' ? '#38bdf8' : '#fde047'
-                  }}>
-                    {log.triggerType}
-                  </span>
-                </td>
-                <td style={{ padding: '10px' }}>{(log.durationMs / 1000).toFixed(1)}s</td>
-                <td style={{ padding: '10px' }}>{log.avgOllamaCpuPct}% / {log.peakOllamaCpuPct}%</td>
-                <td style={{ padding: '10px' }}>{log.peakVramMb} MB</td>
-                <td style={{ padding: '10px' }}>
-                  <span style={{ color: '#fde047' }} title="Input (prompt) tokens">
-                    {log.promptTokens != null ? log.promptTokens.toLocaleString() : '—'}
-                  </span>
-                  <span style={{ color: '#64748b', margin: '0 4px' }}>/</span>
-                  <span style={{ color: '#4ade80' }} title="Output (generated) tokens">
-                    {log.evalTokens != null ? log.evalTokens.toLocaleString() : '—'}
-                  </span>
-                </td>
-                <td style={{ padding: '10px', color: log.contextLength != null ? '#38bdf8' : '#64748b' }}>
-                  {log.contextLength != null ? `${log.contextLength.toLocaleString()} tok` : '—'}
-                  {log.modelContextWindow != null && log.contextLength != null && (
-                    <span style={{ color: '#94a3b8', fontSize: '11px', marginLeft: '4px' }}>
-                      ({Math.round((log.contextLength / log.modelContextWindow) * 100)}%)
+            {logs.map((log) => {
+              const source = getLogSource(log);
+              const isPassive = source === 'passive';
+              const hasTokenMetrics = log.promptTokens != null && log.evalTokens != null;
+              const speedDetails = [
+                log.ttftMs != null ? `TTFT ${(log.ttftMs / 1000).toFixed(2)}s` : null,
+                log.prefillTokensPerSec != null ? `${log.prefillTokensPerSec.toFixed(1)} p/s` : null,
+              ].filter((value): value is string => value !== null).join(' · ');
+
+              return (
+                <tr key={log.id} style={{ borderBottom: '1px solid #1e293b80' }}>
+                  <td style={{ padding: '10px', whiteSpace: 'nowrap' }}>{new Date(log.startTime).toLocaleTimeString()}</td>
+                  <td style={{ padding: '10px', fontWeight: 600, color: '#38bdf8' }}>{log.model}</td>
+                  <td style={{ padding: '10px' }}>
+                    <span style={{
+                      padding: '3px 8px',
+                      borderRadius: '999px',
+                      fontSize: '10px',
+                      fontWeight: 600,
+                      background: source === 'dashboard' ? '#0ea5e922' : source === 'proxy' ? '#6366f122' : '#f59e0b20',
+                      color: source === 'dashboard' ? '#7dd3fc' : source === 'proxy' ? '#a5b4fc' : '#fcd34d',
+                    }}>
+                      {source === 'dashboard' ? 'Dashboard' : source === 'proxy' ? 'Proxy' : 'Passive'}
                     </span>
-                  )}
-                </td>
-                <td style={{ padding: '10px', color: log.modelContextWindow != null ? '#38bdf8' : '#64748b' }}>
-                  {log.modelContextWindow != null ? `${log.modelContextWindow.toLocaleString()} tok` : '—'}
-                  {log.modelContextWindow != null && log.contextLength != null && (
-                    <span style={{ color: '#4ade80', fontSize: '11px', marginLeft: '4px' }}>
-                      ({(log.modelContextWindow - log.contextLength).toLocaleString()} avail)
-                    </span>
-                  )}
-                </td>
-                <td style={{ padding: '10px', color: log.vramSpillMb && log.vramSpillMb > 0 ? '#f97316' : '#4ade80' }}>
-                  {log.vramSpillMb && log.vramSpillMb > 0 ? `${log.vramSpillMb} MB` : 'None'}
-                </td>
-                <td style={{ padding: '10px' }}>{log.avgGpuUtilPct}% ({log.peakGpuWatts}W)</td>
-                <td style={{ padding: '10px', color: '#4ade80', fontWeight: 600 }}>
-                  {log.tokensPerSec ? `${log.tokensPerSec} tok/s` : 'N/A (Passive)'}
-                </td>
+                  </td>
+                  <td style={{ padding: '10px', whiteSpace: 'nowrap' }}>
+                    <div>{(log.durationMs / 1000).toFixed(2)}s</div>
+                    {log.loadDurationMs != null && <div style={{ color: '#94a3b8', fontSize: '10px', marginTop: '3px' }}>load {(log.loadDurationMs / 1000).toFixed(2)}s</div>}
+                  </td>
+                  <td style={{ padding: '10px', whiteSpace: 'nowrap' }}>{log.peakVramMb.toLocaleString()} MB</td>
+                  <td style={{ padding: '10px', color: log.vramSpillMb != null && log.vramSpillMb > 0 ? '#fb923c' : '#4ade80', whiteSpace: 'nowrap' }}>
+                    {log.vramSpillMb != null && log.vramSpillMb > 0 ? `${log.vramSpillMb.toLocaleString()} MB` : 'None'}
+                  </td>
+                  <td style={{ padding: '10px', minWidth: '180px' }}>
+                    {hasTokenMetrics ? (
+                      <>
+                        <span style={{ color: '#fbbf24' }}>{log.promptTokens!.toLocaleString()}</span>
+                        <span style={{ color: '#64748b', margin: '0 4px' }}>/</span>
+                        <span style={{ color: '#4ade80' }}>{log.evalTokens!.toLocaleString()}</span>
+                      </>
+                    ) : isPassive ? (
+                      <span style={{ color: '#94a3b8', fontSize: '10px' }}>External Ollama run (API token metrics unexposed)</span>
+                    ) : <span style={{ color: '#94a3b8', fontSize: '10px' }}>Token metrics unavailable</span>}
+                  </td>
+                  <td style={{ padding: '10px', color: '#38bdf8', whiteSpace: 'nowrap' }}>
+                    {isPassive
+                      ? `${(log.modelContextWindow ?? 0).toLocaleString()} tok window`
+                      : log.contextLength != null && log.modelContextWindow != null
+                        ? `${log.contextLength.toLocaleString()} / ${log.modelContextWindow.toLocaleString()} (${Math.round((log.contextLength / log.modelContextWindow) * 100)}%)`
+                        : log.contextLength != null
+                          ? `${log.contextLength.toLocaleString()} tok`
+                          : log.modelContextWindow != null ? `${log.modelContextWindow.toLocaleString()} tok window` : 'Context unavailable'}
+                  </td>
+                  <td style={{ padding: '10px', whiteSpace: 'nowrap' }}>
+                    <div>{Math.round(log.avgGpuUtilPct)}% / {Math.round(log.peakGpuWatts)}W</div>
+                    <div style={{ color: '#94a3b8', fontSize: '10px', marginTop: '3px' }}>{log.peakGpuTempC}°C peak</div>
+                  </td>
+                  <td style={{ padding: '10px', whiteSpace: 'nowrap' }}>
+                    {isPassive ? (
+                      <>
+                        <div style={{ color: '#cbd5e1' }}>Hardware-only capture</div>
+                        <div style={{ color: '#94a3b8', fontSize: '10px', marginTop: '3px' }}>{log.avgOllamaCpuPct}% avg LLM CPU</div>
+                      </>
+                    ) : log.tokensPerSec != null ? (
+                      <>
+                        <div style={{ color: '#4ade80', fontWeight: 700 }}>{log.tokensPerSec.toFixed(1)} tok/s</div>
+                        {speedDetails && <div style={{ color: '#94a3b8', fontSize: '10px', marginTop: '3px' }}>{speedDetails}</div>}
+                      </>
+                    ) : <span style={{ color: '#94a3b8' }}>Speed metrics unavailable</span>}
+                  </td>
                 <td style={{ padding: '10px', textAlign: 'right' }}>
                   <button
                     type="button"
@@ -195,11 +217,12 @@ export function UsageLogTable({ logs, systemTelemetry, onClearLogs }: UsageLogTa
                     <span>Report</span>
                   </button>
                 </td>
-              </tr>
-            ))}
+                </tr>
+              );
+            })}
             {logs.length === 0 && (
               <tr>
-                <td colSpan={14} style={{ padding: '20px', textAlign: 'center', color: '#64748b' }}>
+                <td colSpan={11} style={{ padding: '20px', textAlign: 'center', color: '#64748b' }}>
                   No LLM sessions recorded yet. Run a prompt in Ollama or use the chat above to see telemetry logs appear!
                 </td>
               </tr>

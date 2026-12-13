@@ -182,7 +182,7 @@ export function ChatPlayground({
             <Bot size={36} color="#334155" style={{ marginBottom: '8px' }} />
             <p style={{ margin: 0, fontWeight: 500, color: '#94a3b8' }}>No messages yet</p>
             <p style={{ margin: '4px 0 0', fontSize: '12px' }}>
-              Ask questions directly here. Requests run through the telemetry proxy and log live TPS and hardware metrics!
+              Prompts run through the OllamaPulse proxy on port 11435 and log full speed, TTFT, and VRAM metrics.
             </p>
           </div>
         )}

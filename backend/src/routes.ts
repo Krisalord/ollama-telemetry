@@ -2,7 +2,7 @@ import type { Request, Response } from 'express';
 import { CONFIG } from './config.js';
 import { saveUsageLog, getRecentLogs, clearAllLogs } from './db.js';
 import { broadcast } from './ws.js';
-import { getRecentTicks, getActiveProxyRequests, incrementActiveProxyRequests, decrementActiveProxyRequests } from './telemetryEngine.js';
+import { getRecentTicks, incrementActiveProxyRequests, decrementActiveProxyRequests } from './telemetryEngine.js';
 
 export async function handleGetLogs(_req: Request, res: Response) {
     res.json(getRecentLogs());
@@ -46,27 +46,52 @@ export async function handleProxyRequest(req: Request, res: Response) {
         let promptEvalCount = 0;
         let evalCount = 0;
         let evalDurationNs = 0;
+        let ttftMs: number | null = null;
+        let loadDurationMs: number | null = null;
+        let prefillTokensPerSec: number | null = null;
         const decoder = new TextDecoder();
+        let pendingText = '';
+
+        const consumeLine = (line: string) => {
+            if (!line.trim()) return;
+            try {
+                const parsed = JSON.parse(line);
+                const hasFirstToken = [
+                    parsed.message?.content,
+                    parsed.message?.thinking,
+                    parsed.thinking,
+                    parsed.response,
+                ].some((value) => typeof value === 'string' && value.length > 0);
+
+                if (ttftMs === null && hasFirstToken) {
+                    ttftMs = Date.now() - startTime;
+                }
+
+                if (parsed.done) {
+                    promptEvalCount = parsed.prompt_eval_count || 0;
+                    evalCount = parsed.eval_count || 0;
+                    evalDurationNs = parsed.eval_duration || 0;
+                    loadDurationMs = parsed.load_duration ? Math.round(parsed.load_duration / 1e6) : null;
+                    prefillTokensPerSec = parsed.prompt_eval_duration > 0
+                        ? Number((parsed.prompt_eval_count / (parsed.prompt_eval_duration / 1e9)).toFixed(1))
+                        : null;
+                }
+            } catch {
+                return;
+            }
+        };
 
         if (upstreamRes.body) {
             for await (const chunk of upstreamRes.body as any) {
                 res.write(chunk);
-                const text = decoder.decode(chunk, { stream: true });
-                for (const line of text.split('\n')) {
-                    if (!line.trim()) continue;
-                    try {
-                        const parsed = JSON.parse(line);
-                        if (parsed.done) {
-                            promptEvalCount = parsed.prompt_eval_count || 0;
-                            evalCount = parsed.eval_count || 0;
-                            evalDurationNs = parsed.eval_duration || 0;
-                        }
-                    } catch {
-                        // Partial JSON chunk
-                    }
-                }
+                pendingText += decoder.decode(chunk, { stream: true });
+                const lines = pendingText.split('\n');
+                pendingText = lines.pop() || '';
+                for (const line of lines) consumeLine(line);
             }
         }
+        pendingText += decoder.decode();
+        consumeLine(pendingText);
         res.end();
 
         const endTime = Date.now();
@@ -82,21 +107,25 @@ export async function handleProxyRequest(req: Request, res: Response) {
         saveUsageLog({
             model,
             triggerType: 'proxy',
+            source: req.get('x-telemetry-source') === 'dashboard' ? 'dashboard' : 'proxy',
             startTime: new Date(startTime).toISOString(),
             endTime: new Date(endTime).toISOString(),
             durationMs: endTime - startTime,
             avgOllamaCpuPct: Number(
                 (ticksToUse.reduce((s, x) => s + x.ollama.cpuPct, 0) / (ticksToUse.length || 1)).toFixed(1)
             ),
-            peakOllamaCpuPct: Number(Math.max(0, ...ticksToUse.map((x) => x.ollama.cpuPct)).toFixed(1)),
             peakVramMb: Math.max(0, ...ticksToUse.map((x) => x.ollama.vramUsedMb)),
             avgGpuUtilPct: Number(
                 (ticksToUse.reduce((s, x) => s + x.pc.gpuUtilPct, 0) / (ticksToUse.length || 1)).toFixed(1)
             ),
             peakGpuWatts: Number(Math.max(0, ...ticksToUse.map((x) => x.pc.gpuWatts)).toFixed(1)),
+            peakGpuTempC: Math.max(0, ...ticksToUse.map((x) => x.pc.gpuTempC)),
             promptTokens: promptEvalCount || null,
             evalTokens: evalCount || null,
             tokensPerSec: tps,
+            ttftMs,
+            loadDurationMs,
+            prefillTokensPerSec,
             contextLength: (promptEvalCount + evalCount) || null,
             modelContextWindow: modelCtxWindow,
             vramSpillMb: Math.max(0, ...ticksToUse.map((t) => t.ollama.vramSpillMb)) || null,

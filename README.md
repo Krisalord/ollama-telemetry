@@ -60,7 +60,7 @@ ollama-telemetry/
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) (v18+)
+- [Node.js](https://nodejs.org/) (v22+; the backend uses Node.js's built-in `node:sqlite` module)
 - [Ollama](https://ollama.com/) running locally on `http://127.0.0.1:11434`
 - (Optional) NVIDIA GPU with `nvidia-smi` accessible for GPU power and temperature tracking
 

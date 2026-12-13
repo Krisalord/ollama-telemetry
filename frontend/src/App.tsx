@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { Cpu, HardDrive, Zap, Activity, Sparkles, AlertTriangle } from 'lucide-react';
+import { Cpu, Gauge, Sparkles } from 'lucide-react';
 import type { TelemetryTick, UsageLog, ChatMessage } from './types';
 import { MetricCard, TelemetryCharts, UsageLogTable, ChatPlayground } from './components';
 import { buildTelemetrySystemPrompt } from './utils/telemetryPrompt';
@@ -86,10 +86,6 @@ export default function App() {
     }
   }, [latest?.ollama.activeModels, selectedModel]);
 
-  const ollamaShareOfCpuLoad =
-    latest && latest.pc.cpuPct > 0
-      ? Math.min(100, Math.round((latest.ollama.cpuPct / latest.pc.cpuPct) * 100))
-      : 0;
 
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -140,7 +136,7 @@ export default function App() {
 
       const res = await fetch('http://localhost:11435/api/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Telemetry-Source': 'dashboard' },
         body: JSON.stringify({
           model: modelToUse,
           messages: apiMessages,
@@ -264,116 +260,107 @@ export default function App() {
     }
   };
 
+  const latestLog = logs[0];
+  const latestLogSource = latestLog?.source ?? (latestLog?.triggerType === 'passive_spike' ? 'passive' : 'proxy');
+  const latestLogTimings = latestLog
+    ? [
+        latestLog.ttftMs != null ? `TTFT: ${(latestLog.ttftMs / 1000).toFixed(2)}s` : null,
+        latestLog.prefillTokensPerSec != null ? `Prefill: ${latestLog.prefillTokensPerSec.toFixed(1)} tok/s` : null,
+        latestLog.loadDurationMs != null ? `Load: ${(latestLog.loadDurationMs / 1000).toFixed(2)}s` : null,
+      ].filter((value): value is string => value !== null)
+    : [];
+
   return (
-    <div style={{ background: '#0f172a', color: '#f8fafc', minHeight: '100vh', padding: '28px 32px', fontFamily: 'system-ui, sans-serif' }}>
-      <div style={{ maxWidth: '1360px', margin: '0 auto', width: '100%' }}>
-        <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '12px' }}>
+    <div style={{ background: '#0b1120', color: '#f8fafc', minHeight: '100vh', padding: '28px 32px', fontFamily: 'system-ui, sans-serif' }}>
+      <div style={{ maxWidth: '1440px', margin: '0 auto', width: '100%' }}>
+        <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '16px' }}>
           <div>
-            <h1 style={{ margin: 0, fontSize: '24px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Sparkles size={24} color="#38bdf8" />
-              OllamaPulse Telemetry & Chat
+            <h1 style={{ margin: 0, fontSize: '22px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <Sparkles size={22} color="#38bdf8" />
+              OllamaPulse
             </h1>
-            <p style={{ margin: '4px 0 0', color: '#94a3b8', fontSize: '14px' }}>
-              Real-time PC vs. Local LLM Hardware Load, Interactive Chat & Proxy Inference Logs
+            <p style={{ margin: '5px 0 0', color: '#94a3b8', fontSize: '13px' }}>
+              Local Telemetry · VRAM, Spill, GPU Power &amp; Inference Speed
             </p>
           </div>
-          <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-            <span style={{
-              padding: '6px 14px',
-              borderRadius: '999px',
-              fontSize: '13px',
-              fontWeight: 600,
-              background: latest?.ollama.isInferencing ? '#22c55e20' : '#334155',
-              color: latest?.ollama.isInferencing ? '#4ade80' : '#cbd5e1',
-              border: `1px solid ${latest?.ollama.isInferencing ? '#22c55e' : '#475569'}`
-            }}>
-              {latest?.ollama.isInferencing
-                ? `⚡ INFERENCING (${latest.ollama.activeModels.join(', ') || selectedModel || 'Active'})`
-                : latest?.ollama.activeModels.length
-                  ? `🟢 Loaded in VRAM: ${latest.ollama.activeModels.join(', ')}`
-                  : '⚪ Ollama Idle'}
-            </span>
-          </div>
+          <span style={{
+            padding: '7px 13px',
+            borderRadius: '999px',
+            fontSize: '12px',
+            fontWeight: 600,
+            background: latest?.ollama.isInferencing ? '#22c55e18' : latest?.ollama.activeModels.length ? '#10b98118' : '#1e293b',
+            color: latest?.ollama.isInferencing ? '#4ade80' : latest?.ollama.activeModels.length ? '#a7f3d0' : '#cbd5e1',
+            border: `1px solid ${latest?.ollama.isInferencing ? '#22c55e55' : latest?.ollama.activeModels.length ? '#10b98145' : '#334155'}`,
+          }}>
+            {latest?.ollama.isInferencing
+              ? `⚡ Inferencing (${latest.ollama.activeModels.join(', ') || selectedModel || 'Active'})`
+              : latest?.ollama.activeModels.length
+                ? `● Loaded (${latest.ollama.activeModels.join(', ')})`
+                : '● Ollama Idle'}
+          </span>
         </header>
 
-        {/* Metric Cards */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '24px' }}>
-          <MetricCard title="CPU Load (Total vs LLM)" icon={<Cpu size={18} color="#38bdf8" />}>
-            <div style={{ fontSize: '26px', fontWeight: 700 }}>
-              {latest ? `${latest.pc.cpuPct}%` : '--'}
-              <span style={{ fontSize: '15px', color: '#f43f5e', marginLeft: '8px' }}>
-                (LLM: {latest ? `${latest.ollama.cpuPct}%` : '--'})
+        <div className="dashboard-kpis" style={{ marginBottom: '20px' }}>
+          <MetricCard title="VRAM & RAM Spill" icon={<Cpu size={18} color="#a855f7" />}>
+            <div style={{ fontSize: '25px', fontWeight: 700, letterSpacing: '-0.5px' }}>
+              {latest ? latest.ollama.vramUsedMb.toLocaleString() : '—'} MB
+              <span style={{ fontSize: '13px', fontWeight: 500, color: '#94a3b8', marginLeft: '7px' }}>
+                / {latest ? latest.pc.gpuVramTotalMb.toLocaleString() : '—'} MB
               </span>
             </div>
-            <div style={{ fontSize: '12px', color: '#94a3b8', marginTop: '4px' }}>
-              Ollama accounts for <strong>{ollamaShareOfCpuLoad}%</strong> of current CPU usage
+            <div style={{ display: 'flex', alignItems: 'center', gap: '9px', marginTop: '12px', fontSize: '12px', flexWrap: 'wrap' }}>
+              <span style={{ padding: '3px 8px', borderRadius: '999px', color: latest && latest.ollama.vramSpillMb > 0 ? '#fdba74' : '#86efac', background: latest && latest.ollama.vramSpillMb > 0 ? '#f973161c' : '#22c55e18' }}>
+                Spill: {latest && latest.ollama.vramSpillMb > 0 ? `${latest.ollama.vramSpillMb.toLocaleString()} MB` : 'None'}
+              </span>
+              <span style={{ color: '#94a3b8' }}>Total GPU: {latest ? latest.pc.gpuVramUsedMb.toLocaleString() : '—'} MB</span>
+            </div>
+            <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '10px', lineHeight: 1.5 }}>
+              Host RAM: {latest ? `${(latest.pc.ramUsedMb / 1024).toFixed(1)} / ${(latest.pc.ramTotalMb / 1024).toFixed(1)} GB (${((latest.pc.ramTotalMb - latest.pc.ramUsedMb) / 1024).toFixed(1)} GB free)` : '—'}
             </div>
           </MetricCard>
 
-          <MetricCard title="VRAM Allocation" icon={<Zap size={18} color="#a855f7" />}>
-            <div style={{ fontSize: '26px', fontWeight: 700 }}>
-              {latest ? `${latest.ollama.vramUsedMb} MB` : '--'}
-              <span style={{ fontSize: '14px', color: '#94a3b8', marginLeft: '6px' }}>
-                / {latest ? `${latest.pc.gpuVramTotalMb} MB` : '--'}
+          <MetricCard title="GPU Compute & Power" icon={<Cpu size={18} color="#22c55e" />}>
+            <div style={{ fontSize: '25px', fontWeight: 700, letterSpacing: '-0.5px' }}>
+              {latest ? `${latest.pc.gpuUtilPct.toFixed(1)}%` : '—'}
+              <span style={{ fontSize: '16px', color: '#f59e0b', marginLeft: '10px' }}>
+                {latest ? `${latest.pc.gpuWatts.toFixed(1)} W` : '—'}
               </span>
             </div>
-            <div style={{ fontSize: '12px', color: '#94a3b8', marginTop: '4px' }}>
-              Total GPU VRAM Used: {latest ? `${latest.pc.gpuVramUsedMb} MB` : '--'}
+            <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '12px', lineHeight: 1.7 }}>
+              <div>Temp: {latest ? `${latest.pc.gpuTempC}°C` : '—'} <span style={{ color: '#475569' }}>·</span> Loaded: {latest?.ollama.activeModels.join(', ') || 'None'}</div>
+              <div style={{ marginTop: '2px' }}>Active Context Window: {latest && latest.ollama.contextLength > 0 ? `${latest.ollama.contextLength.toLocaleString()} tok` : 'None'}</div>
             </div>
-            {latest && latest.ollama.contextLength > 0 && (
-              <div style={{ fontSize: '12px', color: '#38bdf8', marginTop: '2px' }}>
-                Context Window: {latest.ollama.contextLength.toLocaleString()} tokens
-              </div>
-            )}
           </MetricCard>
 
-          <MetricCard title="VRAM Spill Status" icon={latest?.ollama.vramSpillMb > 0 ? <AlertTriangle size={18} color="#f97316" /> : <Activity size={18} color="#22c55e" />}>
-            <div style={{ fontSize: '26px', fontWeight: 700, color: latest?.ollama.vramSpillMb > 0 ? '#f97316' : '#22c55e' }}>
-              {latest?.ollama.vramSpillMb > 0 ? `${latest.ollama.vramSpillMb} MB` : 'None'}
-            </div>
-            <div style={{ fontSize: '12px', color: '#94a3b8', marginTop: '4px' }}>
-              {latest?.ollama.vramSpillMb > 0
-                ? 'Model layers spilled to system RAM — expect slower inference'
-                : latest?.ollama.activeModels.length
-                  ? 'Model fully loaded on GPU — optimal performance'
-                  : 'No active models'}
-            </div>
-            {latest && latest.ollama.modelsInfo.length > 0 && latest.ollama.modelsInfo.map((m) => (
-              <div key={m.name} style={{ fontSize: '11px', color: m.isFullyOnGpu ? '#4ade80' : '#fbbf24', marginTop: '2px' }}>
-                {m.name}: {m.isFullyOnGpu ? '100% GPU' : `${Math.round((m.sizeVram / (m.sizeTotal || 1)) * 100)}% GPU`}
-              </div>
-            ))}
-          </MetricCard>
-
-          <MetricCard title="GPU Core & Power" icon={<Activity size={18} color="#22c55e" />}>
-            <div style={{ fontSize: '26px', fontWeight: 700 }}>
-              {latest ? `${latest.pc.gpuUtilPct}%` : '--'}
-              <span style={{ fontSize: '15px', color: '#eab308', marginLeft: '8px' }}>
-                {latest ? `${latest.pc.gpuWatts}W` : '--'}
+          <MetricCard title="Last Run Speed" icon={<Gauge size={18} color="#38bdf8" />}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '9px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '23px', fontWeight: 700, letterSpacing: '-0.5px' }}>
+                {latestLog?.tokensPerSec != null
+                  ? `${latestLog.tokensPerSec.toFixed(1)} tok/s`
+                  : latestLogSource === 'passive' ? 'Passive Run' : 'No speed data'}
               </span>
+              {latestLog && (
+                <span style={{ padding: '3px 8px', borderRadius: '999px', fontSize: '10px', fontWeight: 600, color: latestLogSource === 'dashboard' ? '#7dd3fc' : latestLogSource === 'proxy' ? '#a5b4fc' : '#fcd34d', background: latestLogSource === 'dashboard' ? '#0ea5e922' : latestLogSource === 'proxy' ? '#6366f122' : '#f59e0b20' }}>
+                  {latestLogSource === 'dashboard' ? 'Dashboard' : latestLogSource === 'proxy' ? 'Proxy' : 'Passive'}
+                </span>
+              )}
             </div>
-            <div style={{ fontSize: '12px', color: '#94a3b8', marginTop: '4px' }}>
-              GPU Temp: {latest ? `${latest.pc.gpuTempC}°C` : '--'}
+            <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '11px', minHeight: '17px' }}>
+              {latestLogSource === 'passive' && latestLog
+                ? `${(latestLog.durationMs / 1000).toFixed(2)}s duration · ${latestLog.peakGpuTempC}°C peak`
+                : latestLogTimings.join(' · ')}
             </div>
-          </MetricCard>
-
-          <MetricCard title="System RAM (Total vs LLM)" icon={<HardDrive size={18} color="#f97316" />}>
-            <div style={{ fontSize: '26px', fontWeight: 700 }}>
-              {latest ? `${latest.ollama.ramUsedMb} MB` : '--'}
-            </div>
-            <div style={{ fontSize: '12px', color: '#94a3b8', marginTop: '4px' }}>
-              PC Total Used: {latest ? `${latest.pc.ramUsedMb} / ${latest.pc.ramTotalMb} MB` : '--'}
+            <div style={{ fontSize: '11px', color: '#38bdf8', marginTop: '5px' }}>
+              Model: {latestLog?.model || '—'}
             </div>
           </MetricCard>
         </div>
 
-        {/* Telemetry Charts Row */}
-        <div style={{ marginBottom: '24px' }}>
-          <TelemetryCharts history={history} />
+        <div style={{ marginBottom: '20px' }}>
+          <TelemetryCharts history={history} latest={latest} />
         </div>
 
-        {/* Interactive Chat Playground Row */}
-        <div style={{ marginBottom: '24px' }}>
+        <div style={{ marginBottom: '20px' }}>
           <ChatPlayground
             models={models}
             selectedModel={selectedModel}
@@ -393,7 +380,6 @@ export default function App() {
           />
         </div>
 
-        {/* Historical Usage Log Table */}
         <UsageLogTable logs={logs} systemTelemetry={latest} onClearLogs={handleClearLogs} />
       </div>
     </div>

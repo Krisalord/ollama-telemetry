@@ -21,10 +21,6 @@ export function getRecentTicks(): TelemetryTick[] {
     return recentTicks;
 }
 
-export function getActiveProxyRequests(): number {
-    return activeProxyRequests;
-}
-
 export function incrementActiveProxyRequests() {
     activeProxyRequests++;
 }
@@ -71,17 +67,21 @@ export function startTelemetryLoop(): NodeJS.Timeout {
                         saveUsageLog({
                             model: passiveSession.model,
                             triggerType: 'passive_spike',
+                            source: 'passive',
                             startTime: new Date(passiveSession.startTime).toISOString(),
                             endTime: new Date(endTime).toISOString(),
                             durationMs,
                             avgOllamaCpuPct: Number((t.reduce((s, x) => s + x.ollama.cpuPct, 0) / t.length).toFixed(1)),
-                            peakOllamaCpuPct: Number(Math.max(...t.map((x) => x.ollama.cpuPct)).toFixed(1)),
                             peakVramMb: Math.max(...t.map((x) => x.ollama.vramUsedMb)),
                             avgGpuUtilPct: Number((t.reduce((s, x) => s + x.pc.gpuUtilPct, 0) / t.length).toFixed(1)),
                             peakGpuWatts: Number(Math.max(...t.map((x) => x.pc.gpuWatts)).toFixed(1)),
+                            peakGpuTempC: Math.max(0, ...t.map((x) => x.pc.gpuTempC)),
                             promptTokens: null,
                             evalTokens: null,
                             tokensPerSec: null,
+                            ttftMs: null,
+                            loadDurationMs: null,
+                            prefillTokensPerSec: null,
                             contextLength: null,
                             modelContextWindow: modelCtxWindow,
                             vramSpillMb: Math.max(...t.map((x) => x.ollama.vramSpillMb)) || null,
